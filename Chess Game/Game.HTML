@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <h1> 
+        <b>Welcome to Akash Chess board</b> 
+    </h1>
+<meta charset="utf-8" />
+<title>Mini Chess</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<style>
+    :root{
+        --light:#f0d9b5;
+        --dark:#b58863;
+        --accent:#4a90e2;
+    }
+    body{
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+        display:flex;
+        gap:20px;
+        align-items:flex-start;
+        padding:20px;
+        background:#fafafa;
+        color:#111;
+    }
+    #board{
+        display:grid;
+        grid-template-columns: repeat(8, 64px);
+        grid-template-rows: repeat(8, 64px);
+        gap:0;
+        border:4px solid #222;
+        user-select:none;
+    }
+    .square{
+        width:64px;height:64px;
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        font-size:36px;
+        cursor:pointer;
+    }
+    .sq-light{ background:var(--light); }
+    .sq-dark{ background:var(--dark); }
+    .selected{ outline:4px solid rgba(74,144,226,0.9); box-shadow:0 0 0 2px rgba(74,144,226,0.25) inset; }
+    .move{ box-shadow: inset 0 0 0 3px rgba(74,144,226,0.2); }
+    #info{
+        display:flex;
+        flex-direction:column;
+        gap:8px;
+        min-width:200px;
+    }
+    button{ padding:8px 12px; font-size:14px; cursor:pointer;}
+    #status{ padding:8px; background:#fff; border:1px solid #ddd; min-height:40px;}
+    .small{ font-size:13px; color:#555;}
+</style>
+</head>
+<body>
+<div id="board" aria-label="Chess board"></div>
+<div id="info">
+    <div id="status">Loading...</div>
+    <div class="small">Click a piece to see legal moves. Click a highlighted square to move. Pawn promotes to queen automatically. No castling or en passant.</div>
+    <div style="display:flex;gap:8px;">
+        <button id="reset">Restart</button>
+        <button id="flip">Flip Board</button>
+    </div>
+</div>
+
+<script>
+/* Mini Chess - single file playable chess with basic rules, check/checkmate and promotion.
+     No castling, no en passant. Uses Unicode pieces.
+*/
+
+const PIECES = {
+    K:'king', Q:'queen', R:'rook', B:'bishop', N:'knight', P:'pawn'
+};
+const UNICODE = {
+    wK:'\u2654', wQ:'\u2655', wR:'\u2656', wB:'\u2657', wN:'\u2658', wP:'\u2659',
+    bK:'\u265A', bQ:'\u265B', bR:'\u265C', bB:'\u265D', bN:'\u265E', bP:'\u265F'
+};
+
+let boardEl = document.getElementById('board');
+let statusEl = document.getElementById('status');
+let resetBtn = document.getElementById('reset');
+let flipBtn = document.getElementById('flip');
+
+let board = []; // 8x8 array of {type:'K', color:'w', moved:bool} or null
+let selected = null;
+let legalMoves = [];
+let turn = 'w';
+let flipped = false;
+
+function cloneBoard(b){
+    return b.map(row => row.map(cell => cell ? {...cell} : null));
+}
+
+function initBoard(){
+    // Standard starting position
+    board = Array.from({length:8}, ()=>Array(8).fill(null));
+    const back = ['R','N','B','Q','K','B','N','R'];
+    for(let i=0;i<8;i++){
+        board[0][i] = {type: back[i], color:'b', moved:false};
+        board[1][i] = {type: 'P', color:'b', moved:false};
+        board[6][i] = {type: 'P', color:'w', moved:false};
+        board[7][i] = {type: back[i], color:'w', moved:false};
+    }
+    turn = 'w';
+    selected = null; legalMoves = [];
+    render();
+    updateStatus();
+}
+
+function render(){
+    boardEl.innerHTML = '';
+    for(let r=0;r<8;r++){
+        for(let c=0;c<8;c++){
+            const square = document.createElement('div');
+            square.className = 'square ' + (((r+c)%2)?'sq-dark':'sq-light');
+            square.dataset.r = r; square.dataset.c = c;
+            let display = '';
+            const cell = board[r][c];
+            if(cell){
+                display = UNICODE[(cell.color==='w'?'w':'b') + cell.type];
+            }
+            square.textContent = display;
+            if(selected && selected.r==r && selected.c==c) square.classList.add('selected');
+            if(legalMoves.some(m=>m.r==r && m.c==c)) square.classList.add('move');
+            square.addEventListener('click', onSquareClick);
+            boardEl.appendChild(square);
+        }
+    }
+    if(flipped){
+        boardEl.style.transform = 'rotate(180deg)';
+        Array.from(boardEl.children).forEach(ch=>ch.style.transform='rotate(180deg)');
+    } else {
+        boardEl.style.transform = '';
+        Array.from(boardEl.children).forEach(ch=>ch.style.transform='');
+    }
+}
+
+function onSquareClick(e){
+    const r = +this.dataset.r, c = +this.dataset.c;
+    const cell = board[r][c];
+    if(selected){
+        // if clicked on legal move -> move
+        const move = legalMoves.find(m=>m.r==r && m.c==c);
+        if(move){
+            makeMove(selected, {r,c});
+            return;
+        }
+        // clicking another piece of same color selects it
+        if(cell && cell.color === turn){
+            selectSquare(r,c);
+            return;
+        }
+        // otherwise deselect
+        selected = null; legalMoves = []; render();
+        return;
+    } else {
+        if(cell && cell.color === turn){
+            selectSquare(r,c);
+        }
+    }
+}
+
+function selectSquare(r,c){
+    selected = {r,c};
+    legalMoves = computeLegalMoves(r,c);
+    render();
+}
+
+function inBounds(r,c){ return r>=0 && r<8 && c>=0 && c<8; }
+
+function computeLegalMoves(r,c){
+    const piece = board[r][c];
+    if(!piece) return [];
+    const pseudo = pseudoLegalMoves(r,c,piece,board);
+    // Filter out moves that leave own king in check
+    const legal = [];
+    for(const m of pseudo){
+        const b2 = cloneBoard(board);
+        b2[m.r][m.c] = {...b2[r][c], moved:true};
+        b2[r][c] = null;
+        // handle promotion temporarily for king check simulation
+        if(b2[m.r][m.c].type === 'P' && (m.r === 0 || m.r === 7)){
+            b2[m.r][m.c].type = 'Q';
+        }
+        const kingPos = findKing(b2, piece.color);
+        if(!kingPos) continue; // shouldn't happen
+        if(isSquareAttacked(b2, kingPos.r, kingPos.c, opposite(piece.color))) {
+            continue; // move leaves king in check
+        }
+        legal.push(m);
+    }
+    return legal;
+}
+
+function pseudoLegalMoves(r,c,piece,boardState){
+    const moves = [];
+    const color = piece.color;
+    const dir = (color==='w')?-1:1;
+    if(piece.type === 'P'){
+        // forward
+        if(inBounds(r+dir,c) && !boardState[r+dir][c]) {
+            moves.push({r:r+dir,c});
+            // two-step
+            if(!piece.moved && inBounds(r+2*dir,c) && !boardState[r+2*dir][c]) moves.push({r:r+2*dir,c});
+        }
+        // captures
+        for(const dc of [-1,1]){
+            const rr = r+dir, cc = c+dc;
+            if(inBounds(rr,cc) && boardState[rr][cc] && boardState[rr][cc].color !== color){
+                moves.push({r:rr,c:cc});
+            }
+        }
+        return moves;
+    }
+    if(piece.type === 'N'){
+        const del = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+        for(const [dr,dc] of del){
+            const rr=r+dr, cc=c+dc;
+            if(!inBounds(rr,cc)) continue;
+            if(!boardState[rr][cc] || boardState[rr][cc].color !== color) moves.push({r:rr,c:cc});
+        }
+        return moves;
+    }
+    if(piece.type === 'K'){
+        for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){
+            if(dr===0 && dc===0) continue;
+            const rr=r+dr, cc=c+dc;
+            if(!inBounds(rr,cc)) continue;
+            if(!boardState[rr][cc] || boardState[rr][cc].color !== color) moves.push({r:rr,c:cc});
+        }
+        return moves;
+    }
+    // sliding pieces: R,B,Q
+    const dirs = [];
+    if(piece.type === 'R' || piece.type === 'Q'){
+        dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+    }
+    if(piece.type === 'B' || piece.type === 'Q'){
+        dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+    }
+    for(const [dr,dc] of dirs){
+        let rr=r+dr, cc=c+dc;
+        while(inBounds(rr,cc)){
+            if(!boardState[rr][cc]){
+                moves.push({r:rr,c:cc});
+            } else {
+                if(boardState[rr][cc].color !== color) moves.push({r:rr,c:cc});
+                break;
+            }
+            rr+=dr; cc+=dc;
+        }
+    }
+    return moves;
+}
+
+function opposite(color){ return color==='w'?'b':'w'; }
+
+function findKing(boardState, color){
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+        const p = boardState[r][c];
+        if(p && p.type==='K' && p.color===color) return {r,c};
+    }
+    return null;
+}
+
+function isSquareAttacked(boardState, r, c, byColor){
+    // iterate pieces of byColor, check if any pseudo-attack targets (pawns use capture pattern)
+    for(let i=0;i<8;i++) for(let j=0;j<8;j++){
+        const p = boardState[i][j];
+        if(!p || p.color !== byColor) continue;
+        if(p.type === 'P'){
+            const dir = (byColor==='w')?-1:1;
+            for(const dc of [-1,1]){
+                const rr=i+dir, cc=j+dc;
+                if(rr===r && cc===c) return true;
+            }
+            continue;
+        }
+        if(p.type === 'N'){
+            const del = [[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]];
+            for(const [dr,dc] of del) if(i+dr===r && j+dc===c) return true;
+            continue;
+        }
+        if(p.type === 'K'){
+            if(Math.max(Math.abs(i-r), Math.abs(j-c)) === 1) return true;
+            continue;
+        }
+        // sliding
+        const dirs = [];
+        if(p.type === 'R' || p.type === 'Q'){
+            dirs.push([1,0],[-1,0],[0,1],[0,-1]);
+        }
+        if(p.type === 'B' || p.type === 'Q'){
+            dirs.push([1,1],[1,-1],[-1,1],[-1,-1]);
+        }
+        for(const [dr,dc] of dirs){
+            let rr=i+dr, cc=j+dc;
+            while(inBounds(rr,cc)){
+                if(rr===r && cc===c) return true;
+                if(boardState[rr][cc]) break;
+                rr+=dr; cc+=dc;
+            }
+        }
+    }
+    return false;
+}
+
+function makeMove(from, to){
+    const piece = board[from.r][from.c];
+    if(!piece) return;
+    // perform move
+    board[to.r][to.c] = {...piece, moved:true};
+    board[from.r][from.c] = null;
+    // promotion
+    if(board[to.r][to.c].type === 'P' && (to.r===0 || to.r===7)){
+        board[to.r][to.c].type = 'Q';
+    }
+    // after move, check if opponent has legal moves
+    selected = null; legalMoves = [];
+    turn = opposite(turn);
+    render();
+    // check game end
+    const oppMoves = allLegalMovesFor(turn);
+    const kingPos = findKing(board, turn);
+    const inCheck = kingPos ? isSquareAttacked(board, kingPos.r, kingPos.c, opposite(turn)) : false;
+    if(oppMoves.length === 0){
+        if(inCheck){
+            statusEl.innerHTML = (turn==='w' ? 'White' : 'Black') + ' is checkmated. ' + (opposite(turn)==='w'?'White':'Black') + ' wins.';
+        } else {
+            statusEl.innerHTML = 'Stalemate. Draw.';
+        }
+    } else {
+        updateStatus();
+    }
+}
+
+function allLegalMovesFor(color){
+    const moves = [];
+    for(let r=0;r<8;r++) for(let c=0;c<8;c++){
+        const p = board[r][c];
+        if(p && p.color===color){
+            const lm = computeLegalMoves(r,c);
+            for(const m of lm) moves.push({from:{r,c},to:m});
+        }
+    }
+    return moves;
+}
+
+function updateStatus(){
+    statusEl.textContent = (turn==='w' ? 'White' : 'Black') + "'s turn" + (isKingInCheck(turn) ? " (check)" : "");
+}
+
+function isKingInCheck(color){
+    const kp = findKing(board, color);
+    if(!kp) return false;
+    return isSquareAttacked(board, kp.r, kp.c, opposite(color));
+}
+
+resetBtn.addEventListener('click', ()=>initBoard());
+flipBtn.addEventListener('click', ()=>{ flipped = !flipped; render(); });
+
+// keyboard: r to reset, f to flip
+document.addEventListener('keydown', (e)=>{
+    if(e.key==='r') initBoard();
+    if(e.key==='f') { flipped = !flipped; render(); }
+});
+
+initBoard();
+</script>
+</body>
+</html>

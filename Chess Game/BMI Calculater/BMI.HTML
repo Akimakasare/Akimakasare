@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>BMI Calculator</title>
+    <style>
+        :root{
+            --bg:#f4f7fb;
+            --card:#fff;
+            --accent:#2b8cff;
+            --muted:#6b7280;
+            --good:#16a34a;
+            --warn:#f59e0b;
+            --bad:#ef4444;
+            --radius:12px;
+            font-family:Inter, Roboto, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Arial;
+        }
+        html,body{height:100%}
+        body{
+            margin:0;
+            background:linear-gradient(180deg,var(--bg),#e9eef8);
+            display:flex;
+            align-items:center;
+            justify-content:center;
+            padding:32px;
+            color:#0f172a;
+        }
+        .card{
+            width:100%;
+            max-width:760px;
+            background:var(--card);
+            border-radius:var(--radius);
+            box-shadow:0 8px 30px rgba(11,22,50,0.08);
+            padding:28px;
+        }
+        h1{
+            margin:0 0 8px 0;
+            font-size:20px;
+            letter-spacing:-0.2px;
+        }
+        p.lead{
+            margin:0 0 18px 0;
+            color:var(--muted);
+            font-size:13px;
+        }
+        .row{display:flex;gap:16px;flex-wrap:wrap}
+        .col{flex:1;min-width:160px}
+        label{display:block;font-size:13px;margin-bottom:6px;color:var(--muted)}
+        .input, .select {
+            width:100%;
+            box-sizing:border-box;
+            padding:10px 12px;
+            border:1px solid #e6e9f0;
+            border-radius:8px;
+            font-size:15px;
+            background:white;
+            outline:none;
+            transition:box-shadow .12s, border-color .12s;
+        }
+        .input:focus, .select:focus{box-shadow:0 6px 18px rgba(11,22,50,0.06);border-color:var(--accent)}
+        .controls{display:flex;gap:10px;align-items:center;margin:16px 0 20px 0;flex-wrap:wrap}
+        .btn{
+            padding:10px 14px;
+            border-radius:10px;
+            border:0;
+            background:var(--accent);
+            color:white;
+            font-weight:600;
+            cursor:pointer;
+            box-shadow:0 6px 18px rgba(43,140,255,0.15);
+        }
+        .btn.secondary{
+            background:#eef2ff;
+            color:var(--accent);
+            box-shadow:none;
+            border:1px solid #e6e9f0;
+        }
+        .result{
+            margin-top:10px;
+            padding:14px;
+            border-radius:10px;
+            background:#fcfcff;
+            display:flex;
+            gap:18px;
+            align-items:center;
+            box-shadow:0 6px 18px rgba(11,22,50,0.04);
+        }
+        .bmi-value{font-size:28px;font-weight:700;line-height:1}
+        .bmi-meta{color:var(--muted);font-size:13px}
+        .scale{
+            height:10px;
+            border-radius:999px;
+            background:linear-gradient(90deg,var(--bad) 0%, var(--warn) 30%, #facc15 45%, #10b981 65%, #16a34a 100%);
+            flex:1;
+            position:relative;
+            overflow:hidden;
+        }
+        .marker{
+            position:absolute;
+            top:-6px;
+            width:2px;
+            height:22px;
+            background:#111827;
+            border-radius:2px;
+            transform:translateX(-50%);
+            box-shadow:0 4px 10px rgba(0,0,0,0.12);
+        }
+        .note{margin-top:12px;color:var(--muted);font-size:13px}
+        .error{color:var(--bad);font-size:13px;margin-top:8px}
+        footer{margin-top:18px;color:var(--muted);font-size:12px}
+        @media (max-width:520px){
+            .controls{flex-direction:column;align-items:stretch}
+        }
+    </style>
+</head>
+<body>
+    <main class="card" role="main">
+        <h1>BMI Calculator</h1>
+        <p class="lead">Calculate your Body Mass Index (BMI). Choose units, enter weight and height, then press Calculate.</p>
+
+        <div class="row" aria-hidden="false">
+            <div class="col">
+                <label for="units">Units</label>
+                <select id="units" class="select" aria-label="Select units">
+                    <option value="metric">Metric (kg, cm)</option>
+                    <option value="imperial">Imperial (lb, ft/in)</option>
+                </select>
+            </div>
+
+            <div class="col" id="weight-col">
+                <label id="weight-label" for="weight">Weight (kg)</label>
+                <input id="weight" class="input" inputmode="decimal" type="number" min="0" step="any" placeholder="e.g. 68" />
+            </div>
+
+            <div id="height-group" class="row" style="flex:2;gap:10px">
+                <div class="col">
+                    <label id="height1-label" for="height1">Height (cm)</label>
+                    <input id="height1" class="input" inputmode="decimal" type="number" min="0" step="any" placeholder="e.g. 172" />
+                </div>
+
+                <div id="height2-col" class="col" style="display:none">
+                    <label id="height2-label" for="height2">Inches</label>
+                    <input id="height2" class="input" inputmode="decimal" type="number" min="0" step="any" placeholder="in" />
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="calc" class="btn" aria-live="polite">Calculate</button>
+            <button id="reset" class="btn secondary">Reset</button>
+            <div style="margin-left:auto;color:var(--muted);font-size:13px">Result updates when you press Calculate</div>
+        </div>
+
+        <div id="output" class="result" aria-live="polite" aria-atomic="true">
+            <div style="min-width:140px">
+                <div class="bmi-value" id="bmi">—</div>
+                <div class="bmi-meta" id="category">Enter values and calculate</div>
+            </div>
+
+            <div style="flex:1">
+                <div style="display:flex;align-items:center;gap:12px">
+                    <div class="scale" id="scale" aria-hidden="true">
+                        <div class="marker" id="marker" style="left:0%"></div>
+                    </div>
+                    <div style="width:80px;text-align:right;font-size:12px;color:var(--muted)">WHO ranges</div>
+                </div>
+                <div class="note">BMI = weight (kg) ÷ (height (m))². For imperial: BMI = 703 × lbs ÷ (inches)².</div>
+            </div>
+        </div>
+
+        <div class="error" id="error" role="status" aria-live="polite" style="display:none"></div>
+
+        <footer>Categories: Underweight &lt;18.5 · Normal 18.5–24.9 · Overweight 25–29.9 · Obesity ≥30</footer>
+    </main>
+
+    <script>
+        // Elements
+        const unitsEl = document.getElementById('units');
+        const weightEl = document.getElementById('weight');
+        const weightLabel = document.getElementById('weight-label');
+        const height1El = document.getElementById('height1');
+        const height1Label = document.getElementById('height1-label');
+        const height2Col = document.getElementById('height2-col');
+        const height2El = document.getElementById('height2');
+        const height2Label = document.getElementById('height2-label');
+
+        const calcBtn = document.getElementById('calc');
+        const resetBtn = document.getElementById('reset');
+        const bmiEl = document.getElementById('bmi');
+        const categoryEl = document.getElementById('category');
+        const marker = document.getElementById('marker');
+        const errorEl = document.getElementById('error');
+
+        // Helpers
+        function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+        function round1(v){ return Math.round(v * 10) / 10; }
+
+        function updateUnitUI(){
+            const u = unitsEl.value;
+            errorEl.style.display = 'none';
+            if(u === 'metric'){
+                weightLabel.textContent = 'Weight (kg)';
+                height1Label.textContent = 'Height (cm)';
+                height1El.placeholder = 'e.g. 172';
+                height1El.min = 0;
+                height2Col.style.display = 'none';
+                height2El.value = '';
+            } else {
+                weightLabel.textContent = 'Weight (lb)';
+                height1Label.textContent = 'Height (ft)';
+                height1El.placeholder = 'e.g. 5';
+                height1El.min = 0;
+                height2Col.style.display = 'block';
+                height2Label.textContent = 'Inches';
+                height2El.placeholder = 'e.g. 10';
+            }
+        }
+
+        function classifyBMI(bmi){
+            if(bmi < 18.5) return {text:'Underweight', color:'var(--bad)'};
+            if(bmi < 25) return {text:'Normal', color:'#16a34a'};
+            if(bmi < 30) return {text:'Overweight', color:'var(--warn)'};
+            return {text:'Obesity', color:'var(--bad)'};
+        }
+
+        function showError(msg){
+            errorEl.textContent = msg;
+            errorEl.style.display = 'block';
+        }
+
+        function clearError(){
+            errorEl.style.display = 'none';
+            errorEl.textContent = '';
+        }
+
+        function setMarkerByBMI(bmi){
+            // Map BMI range 12 -> 40 to 0% -> 100% (visual)
+            const min = 12, max = 40;
+            const p = clamp((bmi - min) / (max - min), 0, 1) * 100;
+            marker.style.left = p + '%';
+        }
+
+        function calculateBMI(){
+            clearError();
+            const u = unitsEl.value;
+            const weight = parseFloat(weightEl.value);
+            if(isNaN(weight) || weight <= 0){
+                showError('Enter a valid weight greater than 0.');
+                return;
+            }
+
+            let bmi;
+            if(u === 'metric'){
+                const heightCm = parseFloat(height1El.value);
+                if(isNaN(heightCm) || heightCm <= 0){
+                    showError('Enter a valid height in centimeters.');
+                    return;
+                }
+                const h = heightCm / 100;
+                bmi = weight / (h * h);
+            } else {
+                const ft = parseFloat(height1El.value);
+                const inches = parseFloat(height2El.value) || 0;
+                if(isNaN(ft) || ft < 0 || (isNaN(inches) || inches < 0)){
+                    showError('Enter height in feet and inches.');
+                    return;
+                }
+                const totalIn = ft * 12 + inches;
+                if(totalIn <= 0){
+                    showError('Total height must be greater than 0.');
+                    return;
+                }
+                bmi = 703 * weight / (totalIn * totalIn);
+            }
+
+            if(!isFinite(bmi) || bmi <= 0){
+                showError('Calculation error. Check inputs.');
+                return;
+            }
+
+            const bmiR = round1(bmi);
+            const cls = classifyBMI(bmiR);
+
+            bmiEl.textContent = bmiR;
+            categoryEl.textContent = cls.text;
+            categoryEl.style.color = cls.color;
+            setMarkerByBMI(bmiR);
+        }
+
+        // Events
+        unitsEl.addEventListener('change', updateUnitUI);
+        calcBtn.addEventListener('click', (e) => { e.preventDefault(); calculateBMI(); });
+        resetBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            weightEl.value = '';
+            height1El.value = '';
+            height2El.value = '';
+            bmiEl.textContent = '—';
+            categoryEl.textContent = 'Enter values and calculate';
+            categoryEl.style.color = 'var(--muted)';
+            marker.style.left = '0%';
+            clearError();
+        });
+
+        // Allow Enter key to calculate when focused in inputs
+        [weightEl, height1El, height2El].forEach(inp=>{
+            inp.addEventListener('keydown', (e) => {
+                if(e.key === 'Enter'){ calculateBMI(); }
+            });
+        });
+
+        // Initialize
+        updateUnitUI();
+        marker.style.left = '0%';
+    </script>
+</body>
+</html></div>
